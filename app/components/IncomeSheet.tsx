@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { BsPlusLg } from "react-icons/bs";
 import { computeSubStashAllocations, formatCurrency } from "../lib/finance";
 import { useApp } from "../lib/store";
+import { getCutoffForDate, getCurrentCutoffPeriod, CutoffPeriod } from "../lib/cutoff";
 import { StashSelectCard } from "./StashSelectCard";
 
 interface IncomeSheetProps {
@@ -11,13 +11,30 @@ interface IncomeSheetProps {
   onClose: () => void;
 }
 
+interface PayLaterInstallment {
+  isPaid: number;
+  amount: number;
+  dueDate: string;
+  title?: string;
+}
+
+interface PayLaterItem {
+  id: string;
+  totalAmount: number;
+  monthlyPayment: number;
+  interestRate?: number;
+  dueDate: string;
+  installments: PayLaterInstallment[];
+}
+
 export function IncomeSheet({ open, onClose }: IncomeSheetProps) {
-  const { addIncomeAmount, monthlyIncome, categories, allSubcategories } = useApp();
+  const { addIncomeAmount, monthlyIncome, categories, allSubcategories, salaryCutoffs } = useApp();
   const [allocationMode, setAllocationMode] = useState<"auto" | "manual">("auto");
   const [selectedSubId, setSelectedSubId] = useState<string>("");
   const [amount, setAmount] = useState("");
   const [visible, setVisible] = useState(false);
   const [overflowSubId, setOverflowSubId] = useState<string>("");
+  const [payLaterDue, setPayLaterDue] = useState(0);
 
   useEffect(() => {
     if (open) {
@@ -29,10 +46,52 @@ export function IncomeSheet({ open, onClose }: IncomeSheetProps) {
       const savedOverflow = localStorage.getItem("global_overflow_sub_id") || allSubcategories[0]?.id || "";
       setOverflowSubId(savedOverflow);
       requestAnimationFrame(() => setVisible(true));
+
+      // Fetch pay-later liabilities for the current cutoff period
+      fetch("/api/pay-later")
+        .then((r) => r.json())
+        .then((data: { payLaters?: PayLaterItem[] }) => {
+          const items: PayLaterItem[] = data.payLaters || [];
+          const currentCutoff = getCurrentCutoffPeriod(salaryCutoffs);
+
+          const cutoffMap = new Map<string, { cutoff: CutoffPeriod; totalDue: number }>();
+          cutoffMap.set(currentCutoff.key, { cutoff: currentCutoff, totalDue: 0 });
+
+          items.forEach((item) => {
+            const totalWithInterest = Math.round(item.totalAmount * (1 + (item.interestRate || 0) / 100));
+            const paidAmount = item.installments
+              .filter((ins) => ins.isPaid === 1)
+              .reduce((acc, ins) => acc + ins.amount, 0);
+            const isFullyPaid = paidAmount >= totalWithInterest && item.installments.length > 0;
+            if (isFullyPaid) return;
+
+            const unpaid = item.installments
+              .filter((ins) => ins.isPaid === 0)
+              .sort((a, b) => new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime());
+
+            const nextDueDate = unpaid.length > 0 ? String(unpaid[0].dueDate) : item.dueDate;
+            const nextAmount = unpaid.length > 0 ? unpaid[0].amount : item.monthlyPayment;
+
+            const cutoff = getCutoffForDate(nextDueDate, salaryCutoffs);
+            const group = cutoffMap.get(cutoff.key) || { cutoff, totalDue: 0 };
+            group.totalDue += nextAmount;
+            cutoffMap.set(cutoff.key, group);
+          });
+
+          const sortedCutoffGroups = Array.from(cutoffMap.values()).sort(
+            (a, b) => a.cutoff.startDate.getTime() - b.cutoff.startDate.getTime()
+          );
+          const activeDisplayGroup =
+            (cutoffMap.get(currentCutoff.key)?.totalDue ?? 0) > 0
+              ? cutoffMap.get(currentCutoff.key)!
+              : sortedCutoffGroups.find((group) => group.totalDue > 0) || cutoffMap.get(currentCutoff.key)!;
+          setPayLaterDue(activeDisplayGroup.totalDue);
+        })
+        .catch(() => setPayLaterDue(0));
     } else {
       setVisible(false);
     }
-  }, [open, monthlyIncome, allSubcategories]);
+  }, [open, monthlyIncome, allSubcategories, salaryCutoffs]);
 
   if (!open) return null;
 
@@ -49,14 +108,13 @@ export function IncomeSheet({ open, onClose }: IncomeSheetProps) {
     onClose();
   }
 
-  // Calculate overflow breakdown per category using computeSubStashAllocations
+  // Calculate overflow breakdown per category
   let totalOverflowPool = 0;
   const categoryOverflows: Record<string, number> = {};
 
   categories.forEach((cat) => {
     const rawShare = Math.round(parsedAmount * (cat.percentage / 100));
     const subs = cat.subcategories;
-
     if (subs.length > 0 && rawShare > 0) {
       const { categoryOverflow } = computeSubStashAllocations(rawShare, subs);
       if (categoryOverflow > 0) {
@@ -66,7 +124,7 @@ export function IncomeSheet({ open, onClose }: IncomeSheetProps) {
     }
   });
 
-  // Find target overflow category ID containing overflowSubId
+  // Find which category contains the overflow sub-stash
   let targetOverflowCatId = "";
   if (overflowSubId) {
     const foundCat = categories.find((c) => c.subcategories.some((s) => s.id === overflowSubId));
@@ -75,6 +133,13 @@ export function IncomeSheet({ open, onClose }: IncomeSheetProps) {
   if (!targetOverflowCatId && categories.length > 0) {
     targetOverflowCatId = categories[categories.length - 1].id;
   }
+
+  // Find the Expenses category (case-insensitive match)
+  const expensesCat = categories.find((c) =>
+    c.name.toLowerCase().includes("expense") || c.name.toLowerCase().includes("liabilit")
+  );
+
+  const netAfterLiabilities = parsedAmount - payLaterDue;
 
   return (
     <div className="fixed inset-0 z-[60] flex items-end justify-center" role="dialog" aria-modal="true">
@@ -145,7 +210,7 @@ export function IncomeSheet({ open, onClose }: IncomeSheetProps) {
           </div>
         </label>
 
-        {/* Manual Target Stash Selector with dropUp=true */}
+        {/* Manual Target Stash Selector */}
         {allocationMode === "manual" && (
           <div className="mt-4">
             <StashSelectCard
@@ -168,8 +233,15 @@ export function IncomeSheet({ open, onClose }: IncomeSheetProps) {
                 const catOverflowSubtracted = categoryOverflows[cat.id] || 0;
                 const isTargetOverflow = cat.id === targetOverflowCatId && totalOverflowPool > 0;
                 const catOverflowAdded = isTargetOverflow ? totalOverflowPool : 0;
-                const netShare = rawShare - catOverflowSubtracted + catOverflowAdded;
-
+                
+                // Detect if this is the Expenses category to append PayLater liabilities
+                const isExpensesCat =
+                expensesCat?.id === cat.id ||
+                cat.name.toLowerCase().includes("expense");
+                // cat.name.toLowerCase().includes("liabilit");
+                
+                const netShare = rawShare - catOverflowSubtracted + catOverflowAdded - (isExpensesCat ? payLaterDue : 0);
+                
                 return (
                   <div key={cat.id} className="space-y-1">
                     <div className="flex justify-between items-center text-zinc-300 font-semibold">
@@ -181,40 +253,49 @@ export function IncomeSheet({ open, onClose }: IncomeSheetProps) {
                       </span>
                     </div>
 
-                    {/* Subtracted Overflow line in Red text */}
-                    {catOverflowSubtracted > 0 && (
-                      <div className="flex justify-between items-center pl-3 text-rose-400 font-medium text-[11px]">
-                        <span>Overflow</span>
-                        <span className="tabular-nums font-mono">
-                          - {formatCurrency(catOverflowSubtracted)}
-                        </span>
-                      </div>
-                    )}
-
-                    {/* Added Overflow line in Green text for Target Overflow Stash */}
+                    {/* Overflow added (target stash) — light grey, keep +/- symbol */}
                     {catOverflowAdded > 0 && (
-                      <div className="flex justify-between items-center pl-3 text-emerald-400 font-medium text-[11px]">
+                      <div className="flex justify-between items-center pl-3 text-zinc-500 font-medium text-[11px]">
                         <span>Overflow</span>
                         <span className="tabular-nums font-mono">
                           + {formatCurrency(catOverflowAdded)}
                         </span>
                       </div>
                     )}
+
+                    {/* PayLater liabilities — shown under Expenses */}
+                    {isExpensesCat && payLaterDue > 0 && (
+                      <div className="flex justify-between items-center pl-3 text-zinc-500 font-medium text-[11px]">
+                        <span>PayLater (next cutoff)</span>
+                        <span className="tabular-nums font-mono">
+                          - {formatCurrency(payLaterDue)}
+                        </span>
+                      </div>
+                    )}
                   </div>
                 );
               })}
+
+              {/* Net after liabilities — only when paylater has a value */}
+              {payLaterDue > 0 && (
+                <div className="mt-2 pt-2 border-t border-zinc-800/50 flex justify-between items-center">
+                  <span className="text-zinc-400 font-medium">Net after bills</span>
+                  <span className={`tabular-nums font-mono font-bold text-xs ${netAfterLiabilities < 0 ? "text-rose-400" : "text-zinc-300"}`}>
+                    {formatCurrency(netAfterLiabilities)}
+                  </span>
+                </div>
+              )}
             </div>
           </div>
         )}
 
-        {/* Positive Button */}
+        {/* Deposit Button */}
         <button
           type="button"
           disabled={!isValid}
           onClick={handleSubmit}
           className="mt-5 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 text-sm font-bold text-zinc-950 transition-all hover:bg-emerald-400 active:scale-[0.99] disabled:opacity-30"
         >
-          {/* <BsPlusLg className="h-4 w-4" /> */}
           Deposit
         </button>
       </div>
