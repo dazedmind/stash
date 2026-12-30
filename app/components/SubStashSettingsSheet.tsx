@@ -20,6 +20,8 @@ export function SubStashSettingsSheet({ open, onClose, subStash }: SubStashSetti
   const [name, setName] = useState("");
   const [icon, setIcon] = useState("wallet");
   const [maxCap, setMaxCap] = useState("");
+  const [digitalBalance, setDigitalBalance] = useState("");
+  const [cashBalance, setCashBalance] = useState("");
   const [isHidden, setIsHidden] = useState(false);
   const [isSafe, setIsSafe] = useState(false);
 
@@ -31,6 +33,8 @@ export function SubStashSettingsSheet({ open, onClose, subStash }: SubStashSetti
       setName(subStash.name);
       setIcon(subStash.icon || "wallet");
       setMaxCap(subStash.maxCap && subStash.maxCap > 0 ? String(subStash.maxCap) : "");
+      setDigitalBalance(String(subStash.digital));
+      setCashBalance(String(subStash.cash));
       setIsHidden(!!subStash.isHidden);
       setIsSafe(!!subStash.isSafe);
       requestAnimationFrame(() => setVisible(true));
@@ -50,6 +54,8 @@ export function SubStashSettingsSheet({ open, onClose, subStash }: SubStashSetti
       name: name.trim() || subStash.name,
       icon,
       maxCap: parsedCap,
+      digital: parseInt(digitalBalance.replace(/\D/g, ""), 10) || 0,
+      cash: parseInt(cashBalance.replace(/\D/g, ""), 10) || 0,
       isHidden,
       isSafe,
     });
@@ -147,9 +153,9 @@ export function SubStashSettingsSheet({ open, onClose, subStash }: SubStashSetti
 
           <div className="h-px bg-zinc-800/50" />
 
-          {/* Amount Cap */}
+          {/* Budget Cap */}
           <label className="block">
-            <span className="text-xs text-zinc-400 font-medium ml-1">Amount Cap (optional)</span>
+            <span className="text-xs text-zinc-400 font-medium ml-1">Budget Cap (optional)</span>
             <div className="relative mt-1">
               <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-zinc-500 font-medium">
                 ₱
@@ -168,6 +174,37 @@ export function SubStashSettingsSheet({ open, onClose, subStash }: SubStashSetti
               Limits how much auto-allocated income goes into this stash.
             </p>
           </label>
+
+          <div className="grid grid-cols-2 gap-3">
+            <label className="block">
+              <span className="text-xs text-zinc-400 font-medium ml-1">Digital Balance</span>
+              <div className="relative mt-1">
+                <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-zinc-500 font-medium">₱</span>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  value={digitalBalance ? Number(digitalBalance).toLocaleString("en-US") : "0"}
+                  onChange={(event) => setDigitalBalance(event.target.value.replace(/\D/g, ""))}
+                  className="w-full rounded-xl bg-zinc-900 py-3 pl-9 pr-3 text-sm font-bold tabular-nums text-zinc-100 outline-none focus:ring-1 focus:ring-emerald-500"
+                />
+              </div>
+            </label>
+            <label className="block">
+              <span className="text-xs text-zinc-400 font-medium ml-1">Cash Balance</span>
+              <div className="relative mt-1">
+                <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-zinc-500 font-medium">₱</span>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  value={cashBalance ? Number(cashBalance).toLocaleString("en-US") : "0"}
+                  onChange={(event) => setCashBalance(event.target.value.replace(/\D/g, ""))}
+                  className="w-full rounded-xl bg-zinc-900 py-3 pl-9 pr-3 text-sm font-bold tabular-nums text-zinc-100 outline-none focus:ring-1 focus:ring-emerald-500"
+                />
+              </div>
+            </label>
+          </div>
 
           <div className="h-px bg-zinc-800/50" />
 

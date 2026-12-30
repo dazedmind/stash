@@ -44,7 +44,7 @@ export async function POST(req: Request) {
     }
 
     const body = await req.json();
-    const { name, totalAmount, interestRate, frequency, dueDate, paymentType, months } = body;
+    const { name, totalAmount, interestRate, frequency, dueDate, tag, paymentType, months } = body;
     const trimmedName = name?.trim();
 
     const parsedTotal = Number.parseInt(String(totalAmount), 10) || 0;
@@ -70,6 +70,7 @@ export async function POST(req: Request) {
       interestRate: parsedRate,
       frequency: frequency || "Monthly",
       dueDate: dueDate || new Date().toISOString().split("T")[0],
+      tag: typeof tag === "string" && tag.trim() ? tag.trim().toLowerCase() : "bills",
       paymentType: isOneTime ? "one_time" : "installment",
       months: numMonths,
       completed: false,
@@ -131,6 +132,7 @@ export async function PATCH(req: Request) {
       if (totalAmount !== undefined) updatePayload.totalAmount = Number(totalAmount);
       if (monthlyPayment !== undefined) updatePayload.monthlyPayment = Number(monthlyPayment);
       if (dueDate && typeof dueDate === "string") updatePayload.dueDate = dueDate;
+      if (typeof body.tag === "string" && body.tag.trim()) updatePayload.tag = body.tag.trim().toLowerCase();
       if (body.interestRate !== undefined) updatePayload.interestRate = Number(body.interestRate);
       if (body.frequency && typeof body.frequency === "string") updatePayload.frequency = body.frequency;
       if (body.paymentType && typeof body.paymentType === "string") updatePayload.paymentType = body.paymentType;
@@ -257,7 +259,7 @@ export async function PATCH(req: Request) {
             amount: ins.amount,
             source: "digital",
             description: formattedNote,
-            details: JSON.stringify({ note: formattedNote, tag: "bills" }),
+            details: JSON.stringify({ note: formattedNote, tag: parentPayLater?.tag || "bills" }),
           });
         }
       }

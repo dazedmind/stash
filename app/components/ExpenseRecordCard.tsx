@@ -1,6 +1,6 @@
 "use client";
 
-import { BsArrowBarUp, BsArrowLeftRight, BsCoin, BsPlusLg } from "react-icons/bs";
+import { BsArrowBarUp, BsArrowLeftRight, BsCoin, BsPencil, BsPlusLg } from "react-icons/bs";
 import { getExpenseTag } from "../lib/expenseTags";
 import { formatCurrency } from "../lib/finance";
 
@@ -19,6 +19,7 @@ export interface TransactionRecord {
 interface ExpenseRecordCardProps {
   transaction: TransactionRecord;
   onClick?: () => void;
+  onEditTag?: () => void;
   showDate?: boolean;
   className?: string;
 }
@@ -26,6 +27,7 @@ interface ExpenseRecordCardProps {
 export function ExpenseRecordCard({
   transaction,
   onClick,
+  onEditTag,
   showDate = false,
   className = "",
 }: ExpenseRecordCardProps) {
@@ -108,11 +110,27 @@ export function ExpenseRecordCard({
             <div className="flex items-center gap-1.5 flex-wrap">
               {/* Expense Category Tag Badge */}
               {isExpense && tagDef && (
-                <span
-                  className={`inline-flex items-center opacity-80 gap-1 text-[10px] font-bold rounded-full px-2 py-0.5 ${tagDef.bgBadge} ${tagDef.borderBadge}`}
-                >
-                  {/* {TagIcon && <TagIcon className="h-2.5 w-2.5" />} */}
-                  <span>{tagDef.label}</span>
+                <span className="inline-flex items-center gap-1">
+                  <span
+                    className={`inline-flex items-center opacity-80 gap-1 text-[10px] font-bold rounded-full px-2 py-0.5 ${tagDef.bgBadge} ${tagDef.borderBadge}`}
+                  >
+                    {/* {TagIcon && <TagIcon className="h-2.5 w-2.5" />} */}
+                    <span>{tagDef.label}</span>
+                  </span>
+                  {onEditTag && (
+                    <button
+                      type="button"
+                      aria-label={`Edit ${tagDef.label} tag`}
+                      title="Edit expense tag"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onEditTag();
+                      }}
+                      className="flex h-5 w-5 items-center justify-center rounded-full text-zinc-500 transition-colors hover:bg-zinc-800 hover:text-zinc-200"
+                    >
+                      <BsPencil className="h-2.5 w-2.5" />
+                    </button>
+                  )}
                 </span>
               )}
 

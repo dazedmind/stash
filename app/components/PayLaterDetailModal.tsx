@@ -34,6 +34,7 @@ export interface PayLaterCardItem {
   interestRate: number;
   frequency: string;
   dueDate: string;
+  tag?: string;
   paymentType: string;
   months: number;
   monthlyPayment: number;

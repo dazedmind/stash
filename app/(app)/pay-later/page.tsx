@@ -1,23 +1,24 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { BsCheckLg, BsChevronDown, BsCreditCard2Back, BsPlusLg } from "react-icons/bs";
+import { BsCheckLg, BsChevronDown, BsCreditCard2Back, BsPlusLg, BsX } from "react-icons/bs";
 import Link from "next/link";
 import { AddPayLaterModal } from "../../components/AddPayLaterModal";
 import { PayLaterCardItem, PayLaterDetailModal } from "../../components/PayLaterDetailModal";
 import { TransactionHistoryModal } from "../../components/TransactionHistoryModal";
 import { formatCurrency } from "../../lib/finance";
 import { useApp } from "../../lib/store";
-import { getCutoffForDate, getCurrentCutoffPeriod, CutoffPeriod } from "../../lib/cutoff";
+import { getCutoffForDate, getCurrentCutoffPeriod } from "../../lib/cutoff";
 
 export default function PayLaterPage() {
-  const { salaryCutoffs } = useApp();
+  const { salaryCutoffs, subscriptions } = useApp();
   const [payLaters, setPayLaters] = useState<PayLaterCardItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [selectedItem, setSelectedItem] = useState<PayLaterCardItem | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [isPaidCollapsed, setIsPaidCollapsed] = useState(true); // Default collapsed for cleaner UI
+  const [paymentBreakdownOpen, setPaymentBreakdownOpen] = useState(false);
 
   const fetchPayLaters = useCallback(async () => {
     try {
@@ -56,23 +57,59 @@ export default function PayLaterPage() {
   const activePayLaters = payLaters.filter((item) => !checkIsFullyPaid(item));
   const paidPayLaters = payLaters.filter((item) => checkIsFullyPaid(item));
 
-  function getItemNextPayment(item: PayLaterCardItem) {
+  const currentCutoff = getCurrentCutoffPeriod(salaryCutoffs);
+  const nextCutoffDate = new Date(currentCutoff.endDate);
+  nextCutoffDate.setDate(nextCutoffDate.getDate() + 1);
+  nextCutoffDate.setHours(0, 0, 0, 0);
+  const nextCutoff = getCutoffForDate(nextCutoffDate, salaryCutoffs);
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+
+  function toLocalDate(dueDate: string | Date) {
+    const dueDateText = String(dueDate);
+    const date = new Date(
+      /^\d{4}-\d{2}-\d{2}/.test(dueDateText)
+        ? `${dueDateText.slice(0, 10)}T00:00:00`
+        : dueDateText
+    );
+    date.setHours(0, 0, 0, 0);
+    return date;
+  }
+
+  function isPastDue(dueDate: string | Date) {
+    return toLocalDate(dueDate) < today;
+  }
+
+  function isDueByNextCutoff(dueDate: string | Date) {
+    const due = toLocalDate(dueDate);
+    return due >= today && due <= nextCutoff.endDate;
+  }
+
+  function getItemPayments(item: PayLaterCardItem) {
     const unpaid = (item.installments || [])
       .filter((ins) => ins.isPaid === 0)
       .sort((a, b) => new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime());
 
-    if (unpaid.length > 0) {
-      return {
-        dueDate: String(unpaid[0].dueDate),
-        amount: unpaid[0].amount,
-        title: unpaid[0].title,
-      };
+    if (unpaid.length === 0) {
+      if (!isPastDue(item.dueDate) && !isDueByNextCutoff(item.dueDate)) return [];
+      return [{
+        id: `${item.id}-next`,
+        dueDate: item.dueDate,
+        amount: item.monthlyPayment,
+        title: "Next Payment",
+      }];
     }
-    return {
-      dueDate: item.dueDate,
-      amount: item.monthlyPayment,
-      title: "Next Payment",
-    };
+
+    const selected = unpaid.filter(
+      (installment) => isPastDue(installment.dueDate) || isDueByNextCutoff(installment.dueDate)
+    );
+
+    return selected.map((installment) => ({
+      id: installment.id,
+      dueDate: String(installment.dueDate),
+      amount: installment.amount,
+      title: installment.title,
+    }));
   }
 
   // Total Owed = (Total Original Owed with Interest) - (Total Amount Paid)
@@ -90,41 +127,36 @@ export default function PayLaterPage() {
 
   const totalOwed = Math.max(0, totalOriginalOwed - totalPaid);
 
-  // Group active items by salary cutoff period for "Payment Next Due" card
-  const currentCutoff = getCurrentCutoffPeriod(salaryCutoffs);
-
-  const cutoffMap = new Map<string, { cutoff: CutoffPeriod; totalDue: number }>();
-  cutoffMap.set(currentCutoff.key, {
-    cutoff: currentCutoff,
-    totalDue: 0,
-  });
-
-  activePayLaters.forEach((item) => {
-    const nextPay = getItemNextPayment(item);
-    const cutoff = getCutoffForDate(nextPay.dueDate, salaryCutoffs);
-
-    if (!cutoffMap.has(cutoff.key)) {
-      cutoffMap.set(cutoff.key, {
-        cutoff,
-        totalDue: 0,
-      });
-    }
-
-    const group = cutoffMap.get(cutoff.key)!;
-    group.totalDue += nextPay.amount;
-  });
-
-  const sortedCutoffGroups = Array.from(cutoffMap.values()).sort(
-    (a, b) => a.cutoff.startDate.getTime() - b.cutoff.startDate.getTime()
+  const installmentPayments = activePayLaters.flatMap((item) =>
+    getItemPayments(item).map((payment) => ({
+      ...payment,
+      name: item.name,
+    }))
   );
 
-  const activeDisplayGroup =
-    (cutoffMap.get(currentCutoff.key)?.totalDue ?? 0) > 0
-      ? cutoffMap.get(currentCutoff.key)!
-      : (sortedCutoffGroups.find((g) => g.totalDue > 0) || cutoffMap.get(currentCutoff.key)!);
+  const paymentBreakdown = [
+    ...installmentPayments.map((payment) => ({
+      id: `installment-${payment.id}`,
+      name: payment.name,
+      description: payment.title || "Next installment",
+      dueDate: payment.dueDate,
+      amount: payment.amount,
+      type: "Installment" as const,
+    })),
+    ...subscriptions.flatMap((subscription) => {
+      if (!isPastDue(subscription.billingDate) && !isDueByNextCutoff(subscription.billingDate)) return [];
 
-  const activeDisplayCutoff = activeDisplayGroup.cutoff;
-  const activeCutoffTotalDue = activeDisplayGroup.totalDue;
+      return [{
+        id: `subscription-${subscription.id}`,
+        name: subscription.name,
+        description: `${subscription.billingCycle} subscription`,
+        dueDate: subscription.billingDate,
+        amount: subscription.amount,
+        type: "Subscription" as const,
+      }];
+    }),
+  ].sort((a, b) => toLocalDate(a.dueDate).getTime() - toLocalDate(b.dueDate).getTime());
+  const activeCutoffTotalDue = paymentBreakdown.reduce((total, payment) => total + payment.amount, 0);
 
   function renderCard(item: PayLaterCardItem) {
     const totalWithInterest = Math.round(item.totalAmount * (1 + (item.interestRate || 0) / 100));
@@ -224,20 +256,24 @@ export default function PayLaterPage() {
               {formatCurrency(totalOwed)}
             </p>
           </div>
-          <div className="rounded-2xl bg-zinc-900/60 p-4 border border-zinc-800/30">
-            <div className="flex items-center justify-between">
-              <p className="text-xs text-zinc-500 font-medium">Payment Next Cutoff</p>
-            </div>
-            <p className="flex items-end gap-2 mt-1 text-xl font-bold tabular-nums text-zinc-100">
+          <button
+            type="button"
+            onClick={() => setPaymentBreakdownOpen(true)}
+            aria-haspopup="dialog"
+            aria-label={`Payment next cutoff ${nextCutoff.shortLabel}: ${formatCurrency(activeCutoffTotalDue)}. View breakdown`}
+            className="rounded-2xl border border-zinc-800/30 bg-zinc-900/60 p-4 text-left transition-colors hover:bg-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+          >
+            <span className="flex items-center justify-between gap-2 text-xs font-medium text-zinc-500">
+              Payment Next Cutoff
+              <BsChevronDown className="h-3.5 w-3.5 -rotate-90 text-zinc-500" />
+            </span>
+            <span className="mt-1 flex items-end gap-2 text-xl font-bold tabular-nums text-zinc-100">
               {formatCurrency(activeCutoffTotalDue)}
-              <span className="text-[10px] font-bold text-emerald-400 bg-emerald-500/10 px-1.5 py-0.5 rounded border border-emerald-500/20">
-                {activeDisplayCutoff.shortLabel} 
+              <span className="rounded border border-emerald-500/20 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-bold text-emerald-400">
+                {nextCutoff.shortLabel}
               </span>
-            </p>
-            {/* <p className="mt-1 text-[10px] text-zinc-400 font-medium">
-              {activeDisplayCutoff.periodLabel}
-            </p> */}
-          </div>
+            </span>
+          </button>
         </div>
 
         {/* Subscriptions Link */}
@@ -344,6 +380,75 @@ export default function PayLaterPage() {
           )}
         </section>
       </div>
+
+      {paymentBreakdownOpen && (
+        <div className="fixed inset-0 z-60 flex items-end justify-center" role="dialog" aria-modal="true" aria-labelledby="payment-breakdown-title">
+          <button
+            type="button"
+            aria-label="Close payment breakdown"
+            className="absolute inset-0 bg-black/70"
+            onClick={() => setPaymentBreakdownOpen(false)}
+          />
+          <section
+            className="relative max-h-[85vh] w-full max-w-lg overflow-hidden rounded-t-3xl border border-zinc-800 bg-zinc-950 shadow-2xl"
+            style={{ paddingBottom: "env(safe-area-inset-bottom, 0px)" }}
+          >
+            <div className="mx-auto mt-3 h-1 w-8 rounded-full bg-zinc-800" />
+            <div className="flex items-start justify-between px-5 pb-4 pt-5">
+              <div>
+                <h2 id="payment-breakdown-title" className="text-lg font-bold text-zinc-100">
+                  Payment Breakdown
+                </h2>
+                <p className="mt-1 text-xs font-medium text-emerald-400">
+                  {nextCutoff.shortLabel} Cutoff
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Close payment breakdown"
+                onClick={() => setPaymentBreakdownOpen(false)}
+                className="flex h-9 w-9 items-center justify-center rounded-full bg-zinc-900 text-zinc-400 transition-colors hover:text-zinc-100"
+              >
+                <BsX className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="max-h-[55vh] space-y-2 overflow-y-auto px-5 pb-4">
+              {paymentBreakdown.length === 0 ? (
+                <p className="rounded-xl bg-zinc-900/60 px-4 py-6 text-center text-sm text-zinc-500">
+                  No payments are scheduled for this cutoff.
+                </p>
+              ) : (
+                paymentBreakdown.map((payment) => (
+                  <article key={payment.id} className="flex items-center justify-between gap-4 rounded-xl bg-zinc-900/60 px-4 py-3">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold text-zinc-100">{payment.name}</p>
+                      <p className="mt-0.5 text-xs text-zinc-400">
+                        {payment.type} · {payment.description}
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-zinc-500">
+                        Due {new Date(payment.dueDate).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+                      </p>
+                    </div>
+                    <span className="shrink-0 text-sm font-bold tabular-nums text-zinc-100">
+                      {formatCurrency(payment.amount)}
+                    </span>
+                  </article>
+                ))
+              )}
+            </div>
+
+            <div className="border-t border-zinc-800 px-5 py-4">
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-medium text-zinc-400">Total due</span>
+                <span className="text-lg font-bold tabular-nums text-zinc-100">
+                  {formatCurrency(activeCutoffTotalDue)}
+                </span>
+              </div>
+            </div>
+          </section>
+        </div>
+      )}
 
       <AddPayLaterModal
         open={addModalOpen}

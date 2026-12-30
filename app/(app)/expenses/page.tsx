@@ -28,12 +28,18 @@ interface ExpenseLogItem {
   createdAt: string;
 }
 
+type ExpenseDateRange = "week" | "month" | "year" | "all";
+
 export default function ExpensesPage() {
   const [expenses, setExpenses] = useState<ExpenseLogItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedTagFilter, setSelectedTagFilter] = useState<string>("all");
+  const [selectedDateRange, setSelectedDateRange] = useState<ExpenseDateRange>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [expenseSheetOpen, setExpenseSheetOpen] = useState(false);
+  const [editingExpense, setEditingExpense] = useState<ExpenseLogItem | null>(null);
+  const [editingTag, setEditingTag] = useState("other");
+  const [savingTag, setSavingTag] = useState(false);
 
   const fetchExpenses = useCallback(async () => {
     try {
@@ -57,29 +63,87 @@ export default function ExpensesPage() {
     fetchExpenses();
   }, [fetchExpenses]);
 
-  // Compute month total and all-time total
-  const { thisMonthSpent, totalSpent } = useMemo(() => {
+  function startEditingTag(item: ExpenseLogItem) {
+    setEditingExpense(item);
+    setEditingTag(getExpenseTag(item.tag).id);
+  }
+
+  async function saveExpenseTag() {
+    if (!editingExpense || savingTag) return;
+    setSavingTag(true);
+
+    try {
+      const res = await fetch("/api/finance/transactions", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ transactionId: editingExpense.id, tag: editingTag }),
+      });
+
+      if (res.ok) {
+        setExpenses((prev) =>
+          prev.map((item) => item.id === editingExpense.id ? { ...item, tag: editingTag } : item)
+        );
+        setEditingExpense(null);
+      }
+    } catch (err) {
+      console.error("Update expense tag error:", err);
+    } finally {
+      setSavingTag(false);
+    }
+  }
+
+  const thisMonthSpent = useMemo(() => {
     const now = new Date();
-    const currentYear = now.getFullYear();
-    const currentMonth = now.getMonth();
-
     let monthSum = 0;
-    let totalSum = 0;
-
     expenses.forEach((item) => {
-      totalSum += item.amount;
       const d = new Date(item.createdAt);
-      if (d.getFullYear() === currentYear && d.getMonth() === currentMonth) {
+      if (d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth()) {
         monthSum += item.amount;
       }
     });
 
-    return { thisMonthSpent: monthSum, totalSpent: totalSum };
+    return monthSum;
   }, [expenses]);
+
+  const dateFilteredExpenses = useMemo(() => {
+    if (selectedDateRange === "all") return expenses;
+
+    const now = new Date();
+    const rangeStart = new Date(now);
+    rangeStart.setHours(0, 0, 0, 0);
+
+    if (selectedDateRange === "week") {
+      const daysSinceMonday = (rangeStart.getDay() + 6) % 7;
+      rangeStart.setDate(rangeStart.getDate() - daysSinceMonday);
+    } else if (selectedDateRange === "month") {
+      rangeStart.setDate(1);
+    } else {
+      rangeStart.setMonth(0, 1);
+    }
+
+    return expenses.filter((item) => {
+      const createdAt = new Date(item.createdAt);
+      return createdAt >= rangeStart && createdAt <= now;
+    });
+  }, [expenses, selectedDateRange]);
+
+  const categorySpending = useMemo(() => {
+    const categoryTotals = new Map<string, { tag: ReturnType<typeof getExpenseTag>; amount: number }>();
+
+    dateFilteredExpenses.forEach((item) => {
+      const tagId = item.tag?.toLowerCase().trim() || "other";
+      const tag = getExpenseTag(tagId);
+      const category = categoryTotals.get(tag.id) || { tag, amount: 0 };
+      category.amount += item.amount;
+      categoryTotals.set(tag.id, category);
+    });
+
+    return Array.from(categoryTotals.values()).sort((a, b) => b.amount - a.amount);
+  }, [dateFilteredExpenses]);
 
   // Filtered expense records
   const filteredExpenses = useMemo(() => {
-    return expenses.filter((item) => {
+    return dateFilteredExpenses.filter((item) => {
       // Tag filter
       if (selectedTagFilter !== "all") {
         const itemTag = item.tag?.toLowerCase() || "other";
@@ -98,7 +162,7 @@ export default function ExpensesPage() {
 
       return true;
     });
-  }, [expenses, selectedTagFilter, searchQuery]);
+  }, [dateFilteredExpenses, selectedTagFilter, searchQuery]);
 
   // Group by date header
   const groupedExpenses = useMemo(() => {
@@ -167,7 +231,7 @@ export default function ExpensesPage() {
         </header>
 
         {/* Summary Metric Cards */}
-        <div className="grid grid-cols-2 gap-2">
+        <div className="space-y-2">
           <div className="rounded-2xl bg-zinc-900/60 p-4 border border-zinc-800/30">
             <p className="text-xs text-zinc-400 font-medium">This Month</p>
             <p className="mt-1 text-xl font-bold tabular-nums text-zinc-100">
@@ -177,15 +241,81 @@ export default function ExpensesPage() {
               Current calendar month
             </p>
           </div>
-          <div className="rounded-2xl bg-zinc-900/60 p-4 border border-zinc-800/30">
-            <p className="text-xs text-zinc-400 font-medium">Total Tracked</p>
-            <p className="mt-1 text-xl font-bold tabular-nums text-zinc-100">
-              {formatCurrency(totalSpent)}
-            </p>
-            <p className="mt-1 text-[10px] text-zinc-500 font-medium">
-              {expenses.length} expense record{expenses.length === 1 ? "" : "s"}
-            </p>
-          </div>
+          <section className="rounded-2xl border border-zinc-800/30 bg-zinc-900/60 p-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-xs font-semibold text-zinc-300">Spend by Category</h2>
+              </div>
+              {categorySpending[0] && (
+                <span className="shrink-0 rounded-lg bg-emerald-500/10 px-2 py-1 text-[10px] font-bold text-emerald-400">
+                  Highest: {categorySpending[0].tag.label} · {formatCurrency(categorySpending[0].amount)}
+                </span>
+              )}
+            </div>
+
+            <div className="mt-3 grid grid-cols-4 gap-1 rounded-xl bg-zinc-950/60 p-1">
+              {([
+                ["week", "This week"],
+                ["month", "This month"],
+                ["year", "This year"],
+                ["all", "All time"],
+              ] as const).map(([range, label]) => (
+                <button
+                  key={range}
+                  type="button"
+                  aria-pressed={selectedDateRange === range}
+                  onClick={() => setSelectedDateRange(range)}
+                  className={`min-h-8 rounded-lg px-1 text-[10px] font-semibold transition-colors ${
+                    selectedDateRange === range
+                      ? "bg-zinc-800 text-zinc-100"
+                      : "text-zinc-500 hover:text-zinc-300"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            {loading ? (
+              <p className="mt-4 text-xs text-zinc-500">Loading categories...</p>
+            ) : categorySpending.length === 0 ? (
+              <p className="mt-4 text-xs text-zinc-500">No expenses in this date range.</p>
+            ) : (
+              <div className="mt-4 flex items-end gap-2 overflow-x-auto pb-1 scrollbar-none">
+                {categorySpending.map(({ tag, amount: categoryAmount }) => {
+                  const Icon = tag.icon;
+                  const maxAmount = categorySpending[0].amount;
+
+                  return (
+                    <div key={tag.id} className="flex min-w-14 flex-1 flex-col items-center gap-1">
+                      <span
+                        title={formatCurrency(categoryAmount)}
+                        className={`max-w-full truncate whitespace-nowrap text-[9px] font-mono font-semibold tabular-nums ${tag.color}`}
+                      >
+                        {formatCurrency(categoryAmount)}
+                      </span>
+                      <div
+                        role="meter"
+                        aria-label={`${tag.label}: ${formatCurrency(categoryAmount)}`}
+                        aria-valuemin={0}
+                        aria-valuemax={maxAmount}
+                        aria-valuenow={categoryAmount}
+                        className="flex h-16 w-full items-end overflow-hidden rounded-t-md"
+                      >
+                        <div
+                          className={`w-full rounded-t-md ${tag.barColor}`}
+                          style={{ height: `${Math.max(4, (categoryAmount / maxAmount) * 100)}%` }}
+                        />
+                      </div>
+                      <span title={tag.label} className="w-full truncate text-center text-[9px] font-medium text-zinc-400">
+                        {tag.label}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
         </div>
 
         {/* Search Bar */}
@@ -211,14 +341,11 @@ export default function ExpensesPage() {
                 : "bg-zinc-900 text-zinc-400 hover:text-zinc-200 border border-zinc-800/40"
             }`}
           >
-            All Tags ({expenses.length})
+            All Tags
           </button>
           {EXPENSE_TAGS.map((tag) => {
             const Icon = tag.icon;
             const isSelected = selectedTagFilter === tag.id;
-            const count = expenses.filter(
-              (e) => (e.tag?.toLowerCase() || "other") === tag.id
-            ).length;
 
             return (
               <button
@@ -237,15 +364,6 @@ export default function ExpensesPage() {
                   }`}
                 />
                 <span>{tag.label}</span>
-                {count > 0 && (
-                  <span
-                    className={`text-[10px] font-mono px-1.5 py-0.2 rounded-full ${
-                      isSelected ? "bg-zinc-950/20 text-zinc-950 font-bold" : "text-zinc-500"
-                    }`}
-                  >
-                    {count}
-                  </span>
-                )}
               </button>
             );
           })}
@@ -299,6 +417,7 @@ export default function ExpensesPage() {
                       <ExpenseRecordCard
                         key={item.id}
                         transaction={{ ...item, type: "expense" }}
+                        onEditTag={() => startEditingTag(item)}
                       />
                     ))}
                   </div>
@@ -316,6 +435,53 @@ export default function ExpensesPage() {
           fetchExpenses();
         }}
       />
+
+      {editingExpense && (
+        <div className="fixed inset-0 z-[70] flex items-end justify-center" role="dialog" aria-modal="true" aria-labelledby="edit-expense-tag-title">
+          <button
+            type="button"
+            aria-label="Close tag editor"
+            className="absolute inset-0 bg-black/70"
+            onClick={() => setEditingExpense(null)}
+          />
+          <section className="relative w-full max-w-lg rounded-t-3xl bg-zinc-950 p-5 shadow-2xl">
+            <div className="mx-auto mb-4 h-1 w-8 rounded-full bg-zinc-800" />
+            <h2 id="edit-expense-tag-title" className="text-lg font-bold text-zinc-100">
+              Edit Expense Tag
+            </h2>
+            <p className="mt-1 truncate text-xs text-zinc-400">{editingExpense.description || "Expense"}</p>
+            <label className="mt-4 block">
+              <span className="text-xs font-medium text-zinc-400">Tag</span>
+              <select
+                value={editingTag}
+                onChange={(event) => setEditingTag(event.target.value)}
+                className="mt-1.5 min-h-11 w-full rounded-xl bg-zinc-900 px-3 text-sm text-zinc-100 outline-none focus:ring-1 focus:ring-emerald-500"
+              >
+                {EXPENSE_TAGS.map((tag) => (
+                  <option key={tag.id} value={tag.id}>{tag.label}</option>
+                ))}
+              </select>
+            </label>
+            <div className="mt-5 grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setEditingExpense(null)}
+                className="min-h-11 rounded-xl bg-zinc-900 text-sm font-semibold text-zinc-300 hover:bg-zinc-800"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={saveExpenseTag}
+                disabled={savingTag}
+                className="min-h-11 rounded-xl bg-emerald-500 text-sm font-bold text-zinc-950 hover:bg-emerald-400 disabled:opacity-50"
+              >
+                {savingTag ? "Saving..." : "Save Tag"}
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
     </>
   );
 }

@@ -81,6 +81,7 @@ export const payLaters = pgTable("pay_laters", {
   interestRate: integer("interest_rate").notNull().default(0),
   frequency: text("frequency").notNull().default("Monthly"),
   dueDate: text("due_date").notNull(),
+  tag: text("tag").notNull().default("bills"),
   paymentType: text("payment_type").notNull().default("one_time"),
   months: integer("months").notNull().default(1),
   monthlyPayment: integer("monthly_payment").notNull(),

@@ -61,7 +61,11 @@ interface AppContextValue {
   register: (email: string, password: string, name?: string) => Promise<string | null>;
   logout: () => Promise<void>;
   refreshData: () => Promise<void>;
-  addIncomeAmount: (amount: number, subCategoryId?: string) => Promise<void>;
+  addIncomeAmount: (
+    amount: number,
+    subCategoryId?: string,
+    source?: "digital" | "cash"
+  ) => Promise<void>;
   addExpenseAmount: (
     subCategoryId: string,
     amount: number,
@@ -88,6 +92,8 @@ interface AppContextValue {
       name?: string;
       icon?: string;
       maxCap?: number;
+      digital?: number;
+      cash?: number;
       isHidden?: boolean;
       isSafe?: boolean;
       overflowSubId?: string;
@@ -240,7 +246,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const addIncomeAmount = useCallback(async (amount: number, subCategoryId?: string) => {
+  const addIncomeAmount = useCallback(async (
+    amount: number,
+    subCategoryId?: string,
+    source: "digital" | "cash" = "digital"
+  ) => {
     const overflowId = typeof window !== "undefined" ? localStorage.getItem("global_overflow_sub_id") || undefined : undefined;
 
     if (!subCategoryId) {
@@ -251,7 +261,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
           ...cat,
           subcategories: cat.subcategories.map((sub) =>
             sub.id === subCategoryId
-              ? { ...sub, digital: sub.digital + amount, allocated: sub.allocated + amount }
+              ? {
+                  ...sub,
+                  digital: sub.digital + (source === "digital" ? amount : 0),
+                  cash: sub.cash + (source === "cash" ? amount : 0),
+                  allocated: sub.allocated + amount,
+                }
               : sub
           ),
         }))
@@ -269,7 +284,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         await fetch("/api/finance/income", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ amount, subCategoryId, globalOverflowSubId: overflowId }),
+          body: JSON.stringify({ amount, subCategoryId, source, globalOverflowSubId: overflowId }),
         });
         await fetchFinanceData();
       } catch (err) {

@@ -14,6 +14,7 @@ export async function POST(req: Request) {
     const body = await req.json();
     const amount = Number.parseInt(body.amount, 10);
     const subCategoryId = body.subCategoryId; // optional specific sub-stash
+    const source: "digital" | "cash" = body.source === "cash" ? "cash" : "digital";
     const globalOverflowSubId = body.globalOverflowSubId;
 
     if (!Number.isFinite(amount) || amount <= 0) {
@@ -41,10 +42,14 @@ export async function POST(req: Request) {
 
       const targetSub = existingSub[0];
 
+      const balanceUpdate = source === "cash"
+        ? { cash: sql`${subcategories.cash} + ${amount}` }
+        : { digital: sql`${subcategories.digital} + ${amount}` };
+
       await db
         .update(subcategories)
         .set({
-          digital: sql`${subcategories.digital} + ${amount}`,
+          ...balanceUpdate,
           allocated: sql`${subcategories.allocated} + ${amount}`,
         })
         .where(eq(subcategories.id, targetSub.id));
@@ -57,7 +62,7 @@ export async function POST(req: Request) {
         subCategoryId: targetSub.id,
         type: "income",
         amount,
-        source: "digital",
+        source,
         description: `Income added to ${targetSub.name}`,
         details: JSON.stringify(detailsObj),
       });

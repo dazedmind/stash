@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { BsCalendarEvent, BsCheckLg, BsCreditCard2Back, BsPlusLg, BsX } from "react-icons/bs";
 import { formatCurrency } from "../lib/finance";
 import { dateFormatter } from "../lib/dateFormatter";
+import { EXPENSE_TAGS } from "../lib/expenseTags";
 
 export interface PayLaterFormData {
   id?: string;
@@ -12,6 +13,7 @@ export interface PayLaterFormData {
   interestRate?: number;
   frequency?: string;
   dueDate?: string;
+  tag?: string;
   paymentType?: string;
   months?: number;
   monthlyPayment?: number;
@@ -36,6 +38,7 @@ export function AddPayLaterModal({ open, onClose, onSuccess, initialItem }: AddP
     d.setDate(d.getDate() + 30);
     return d.toISOString().split("T")[0];
   });
+  const [tag, setTag] = useState("bills");
   const [paymentType, setPaymentType] = useState<"one_time" | "installment">("installment");
   const [months, setMonths] = useState(3);
   const [loading, setLoading] = useState(false);
@@ -47,6 +50,7 @@ export function AddPayLaterModal({ open, onClose, onSuccess, initialItem }: AddP
       setInterestRate(String(initialItem.interestRate ?? "0"));
       setFrequency(initialItem.frequency || "Monthly");
       setDueDate(initialItem.dueDate ? initialItem.dueDate.split("T")[0] : new Date().toISOString().split("T")[0]);
+      setTag(initialItem.tag || "bills");
       setPaymentType((initialItem.paymentType as "one_time" | "installment") || "installment");
       setMonths(initialItem.months || 3);
     } else if (open) {
@@ -57,6 +61,7 @@ export function AddPayLaterModal({ open, onClose, onSuccess, initialItem }: AddP
       const d = new Date();
       d.setDate(d.getDate() + 30);
       setDueDate(d.toISOString().split("T")[0]);
+      setTag("bills");
       setPaymentType("installment");
       setMonths(3);
     }
@@ -91,6 +96,7 @@ export function AddPayLaterModal({ open, onClose, onSuccess, initialItem }: AddP
             interestRate: parsedRate,
             frequency,
             dueDate,
+            tag,
             paymentType,
             months: effectiveMonths,
             monthlyPayment: autoCalculatedRepayment,
@@ -111,6 +117,7 @@ export function AddPayLaterModal({ open, onClose, onSuccess, initialItem }: AddP
             interestRate: parsedRate,
             frequency,
             dueDate,
+            tag,
             paymentType,
             months: effectiveMonths,
           }),
@@ -193,6 +200,19 @@ export function AddPayLaterModal({ open, onClose, onSuccess, initialItem }: AddP
               />
             </div>
           </div>
+
+          <label className="block">
+            <span className="text-xs font-medium text-zinc-400">Expense Tag</span>
+            <select
+              value={tag}
+              onChange={(e) => setTag(e.target.value)}
+              className="mt-1.5 min-h-11 w-full rounded-xl bg-zinc-900 px-3 text-xs font-medium text-zinc-100 outline-none focus:ring-1 focus:ring-emerald-500"
+            >
+              {EXPENSE_TAGS.map((expenseTag) => (
+                <option key={expenseTag.id} value={expenseTag.id}>{expenseTag.label}</option>
+              ))}
+            </select>
+          </label>
 
           {/* Payment Structure (One-Time vs Installment) */}
           <div>

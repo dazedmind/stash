@@ -16,6 +16,7 @@ export interface ExpenseTagDef {
   label: string;
   icon: React.ComponentType<{ className?: string }>;
   color: string;
+  barColor: string;
   bgBadge: string;
   borderBadge: string;
 }
@@ -26,6 +27,7 @@ export const EXPENSE_TAGS: ExpenseTagDef[] = [
     label: "Food",
     icon: BsCupHot,
     color: "text-amber-400",
+    barColor: "bg-amber-400",
     bgBadge: "bg-amber-400/10 text-amber-300",
     borderBadge: "",
   },
@@ -34,6 +36,7 @@ export const EXPENSE_TAGS: ExpenseTagDef[] = [
     label: "Self Care",
     icon: BsHeartPulse,
     color: "text-pink-400",
+    barColor: "bg-pink-400",
     bgBadge: "bg-pink-400/10 text-pink-300",
     borderBadge: "",
   },
@@ -42,6 +45,7 @@ export const EXPENSE_TAGS: ExpenseTagDef[] = [
     label: "Repairs",
     icon: BsWrench,
     color: "text-orange-400",
+    barColor: "bg-orange-400",
     bgBadge: "bg-orange-400/10 text-orange-300",
     borderBadge: "",
   },
@@ -50,6 +54,7 @@ export const EXPENSE_TAGS: ExpenseTagDef[] = [
     label: "Bills",
     icon: BsReceipt,
     color: "text-blue-400",
+    barColor: "bg-blue-400",
     bgBadge: "bg-blue-400/10 text-blue-300",
     borderBadge: "",
   },
@@ -58,6 +63,7 @@ export const EXPENSE_TAGS: ExpenseTagDef[] = [
     label: "Shopping",
     icon: BsBag,
     color: "text-purple-400",
+    barColor: "bg-purple-400",
     bgBadge: "bg-purple-400/10 text-purple-300",
     borderBadge: "",
   },
@@ -66,6 +72,7 @@ export const EXPENSE_TAGS: ExpenseTagDef[] = [
     label: "Transport",
     icon: BsCarFront,
     color: "text-cyan-400",
+    barColor: "bg-cyan-400",
     bgBadge: "bg-cyan-400/10 text-cyan-300",
     borderBadge: "",
   },
@@ -74,6 +81,7 @@ export const EXPENSE_TAGS: ExpenseTagDef[] = [
     label: "Health",
     icon: BsCapsule,
     color: "text-rose-400",
+    barColor: "bg-rose-400",
     bgBadge: "bg-rose-400/10 text-rose-300",
     borderBadge: "",
   },
@@ -82,6 +90,7 @@ export const EXPENSE_TAGS: ExpenseTagDef[] = [
     label: "Groceries",
     icon: BsBasket,
     color: "text-emerald-400",
+    barColor: "bg-emerald-400",
     bgBadge: "bg-emerald-400/10 text-emerald-300",
     borderBadge: "",
   },
@@ -90,6 +99,7 @@ export const EXPENSE_TAGS: ExpenseTagDef[] = [
     label: "Other",
     icon: BsTag,
     color: "text-zinc-400",
+    barColor: "bg-zinc-400",
     bgBadge: "bg-zinc-800 text-zinc-300",
     borderBadge: "",
   },
@@ -108,6 +118,7 @@ export function getExpenseTag(tagId?: string | null): ExpenseTagDef {
     label: tagId.charAt(0).toUpperCase() + tagId.slice(1).replace(/_/g, " "),
     icon: BsTag,
     color: "text-zinc-400",
+    barColor: "bg-zinc-400",
     bgBadge: "bg-zinc-800 text-zinc-300",
     borderBadge: "",
   };

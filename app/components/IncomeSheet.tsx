@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { BsCash, BsCreditCard } from "react-icons/bs";
 import { computeSubStashAllocations, formatCurrency } from "../lib/finance";
 import { useApp } from "../lib/store";
 import { getCutoffForDate, getCurrentCutoffPeriod, CutoffPeriod } from "../lib/cutoff";
@@ -31,6 +32,7 @@ export function IncomeSheet({ open, onClose }: IncomeSheetProps) {
   const { addIncomeAmount, monthlyIncome, categories, allSubcategories, salaryCutoffs } = useApp();
   const [allocationMode, setAllocationMode] = useState<"auto" | "manual">("auto");
   const [selectedSubId, setSelectedSubId] = useState<string>("");
+  const [incomeSource, setIncomeSource] = useState<"digital" | "cash">("digital");
   const [amount, setAmount] = useState("");
   const [visible, setVisible] = useState(false);
   const [overflowSubId, setOverflowSubId] = useState<string>("");
@@ -40,6 +42,7 @@ export function IncomeSheet({ open, onClose }: IncomeSheetProps) {
     if (open) {
       setAmount(String(monthlyIncome));
       setAllocationMode("auto");
+      setIncomeSource("digital");
       if (allSubcategories.length > 0) {
         setSelectedSubId(allSubcategories[0].id);
       }
@@ -103,7 +106,7 @@ export function IncomeSheet({ open, onClose }: IncomeSheetProps) {
     if (allocationMode === "auto") {
       addIncomeAmount(parsedAmount);
     } else {
-      addIncomeAmount(parsedAmount, selectedSubId);
+      addIncomeAmount(parsedAmount, selectedSubId, incomeSource);
     }
     onClose();
   }
@@ -220,6 +223,39 @@ export function IncomeSheet({ open, onClose }: IncomeSheetProps) {
               categories={categories}
               onSelect={(newSub) => setSelectedSubId(newSub)}
             />
+            <div className="mt-3">
+              <span className="text-xs font-medium text-zinc-400">Deposit to</span>
+              <div className="mt-1.5 grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIncomeSource("digital")}
+                  className={`min-h-[40px] rounded-xl text-xs font-medium transition-colors ${
+                    incomeSource === "digital"
+                      ? "border border-zinc-700 bg-zinc-800 font-semibold text-zinc-100"
+                      : "bg-zinc-900/60 text-zinc-400 hover:text-zinc-200"
+                  }`}
+                >
+                  <span className="flex items-center justify-center gap-1">
+                    <BsCreditCard className="h-4 w-4" />
+                    Digital ({formatCurrency(allSubcategories.find((sub) => sub.id === selectedSubId)?.digital || 0)})
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIncomeSource("cash")}
+                  className={`min-h-[40px] rounded-xl text-xs font-medium transition-colors ${
+                    incomeSource === "cash"
+                      ? "border border-zinc-700 bg-zinc-800 font-semibold text-zinc-100"
+                      : "bg-zinc-900/60 text-zinc-400 hover:text-zinc-200"
+                  }`}
+                >
+                  <span className="flex items-center justify-center gap-1">
+                    <BsCash className="h-4 w-4" />
+                    Cash ({formatCurrency(allSubcategories.find((sub) => sub.id === selectedSubId)?.cash || 0)})
+                  </span>
+                </button>
+              </div>
+            </div>
           </div>
         )}
 

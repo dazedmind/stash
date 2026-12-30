@@ -1,6 +1,6 @@
 import { db } from "@/db";
 import { subcategories, transactions } from "@/db/schema";
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { getAuthenticatedUser } from "@/app/lib/auth";
 import { processDueSubscriptions } from "@/app/lib/subscriptionService";
 
@@ -69,5 +69,54 @@ export async function GET(req: Request) {
   } catch (error) {
     console.error("Fetch transactions error:", error);
     return Response.json({ error: "Failed to fetch transaction logs" }, { status: 500 });
+  }
+}
+
+export async function PATCH(req: Request) {
+  try {
+    const user = await getAuthenticatedUser(req);
+    if (!user) {
+      return Response.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const body = await req.json();
+    const transactionId = typeof body.transactionId === "string" ? body.transactionId : "";
+    const tag = typeof body.tag === "string" ? body.tag.trim().toLowerCase() : "";
+    if (!transactionId || !tag) {
+      return Response.json({ error: "Transaction ID and tag are required" }, { status: 400 });
+    }
+
+    const [transaction] = await db
+      .select({ type: transactions.type, details: transactions.details })
+      .from(transactions)
+      .where(and(eq(transactions.id, transactionId), eq(transactions.userId, user.id)));
+
+    if (!transaction) {
+      return Response.json({ error: "Transaction not found" }, { status: 404 });
+    }
+    if (transaction.type !== "expense") {
+      return Response.json({ error: "Only expense tags can be edited" }, { status: 400 });
+    }
+
+    let details: Record<string, unknown> = {};
+    if (transaction.details) {
+      try {
+        const parsed = JSON.parse(transaction.details);
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) details = parsed;
+      } catch {
+        details = {};
+      }
+    }
+    details.tag = tag;
+
+    await db
+      .update(transactions)
+      .set({ details: JSON.stringify(details) })
+      .where(and(eq(transactions.id, transactionId), eq(transactions.userId, user.id)));
+
+    return Response.json({ success: true });
+  } catch (error) {
+    console.error("Update transaction tag error:", error);
+    return Response.json({ error: "Failed to update transaction tag" }, { status: 500 });
   }
 }
